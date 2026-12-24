@@ -417,4 +417,122 @@ diam.forEach(n=>{const o=window[n];window[n]=function(...a){if(RO)return;return 
 tolak.forEach(n=>{const o=window[n];window[n]=function(...a){if(RO){alert('Mode lihat saja. Data hanya bisa diubah dari laptop admin.');return}return o.apply(this,a)}})})();
 {const m=sessionStorage.getItem('bimbelLogged');if(m==='1'||m==='ro'){setRO(m==='ro');showApp()}}
 </script>
+<style>.chips{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 8px;align-items:center}.chips b{width:70px;font-size:12px}.chips .btn.on,.pil.on{background:#0E6BA8;color:#fff}.pil.no.on{background:#c0392b}.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;padding:10px 0;border-bottom:1px solid #ddd}.row input{max-width:100%}.sesi{margin-bottom:12px}</style>
+<script>
+(function(){
+const $=id=>document.getElementById(id),MENTOR=!!window.PORTAL;
+const hari=()=>{const d=new Date();return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)};
+const kls=s=>[s.jenjang,s.kelas].filter(Boolean).join(' · ');
+const uniq=a=>[...new Set(a.filter(Boolean))].sort((a,b)=>String(a).localeCompare(b,'id',{numeric:true}));
+const aktif=()=>data.siswa.filter(s=>(s.status||'Aktif')==='Aktif');
+const sid=s=>String(s.id||norm(s.nama)),kunci=j=>[j.tanggal,j.mulai,j.tentor,j.mapel,j.kelas,j.program].join('~');
+const saya=()=>MENTOR?localStorage.getItem('mentorNama')||'':'';
+const milik=j=>!saya()||j.tentor===saya();
+const murid=j=>aktif().filter(s=>(!j.kelas||kls(s)===j.kelas)&&(!j.program||norm(s.program)===norm(j.program))&&(!j.tipe||j.tipe==='Semua'||norm(s.tipe)===norm(j.tipe)));
+const sama=(p,s)=>(p.id&&p.id===s.id)||norm(p.nama)===norm(s.nama);
+const nrm=window.normalize;window.normalize=d=>{d=nrm(d);d.progres=Object.values(d.progres||{}).filter(Boolean);return d};
+data.progres=Object.values(data.progres||{});
+async function ubah(fn){if(RO){alert('Mode lihat saja.');return}await pull();fn();save();renderAll()}
+
+fields.jadwal=[['tanggal','Tanggal','date'],['mulai','Jam Mulai','time'],['selesai','Jam Selesai','time'],['mapel','Mata Pelajaran','text'],['tentor','Nama Mentor','select',()=>(saya()?[saya()]:data.tentor.map(x=>x.nama)).join('|')],['kelas','Kelas','select',()=>uniq(data.siswa.map(kls)).join('|')],['program','Program','select',()=>uniq([...PROGRAM_PRESET,...data.siswa.map(x=>x.program)]).join('|')],['tipe','Private / Group','select',()=>['Semua',...uniq(data.siswa.map(x=>x.tipe))].join('|')]];
+const form=$('entryForm'),kirim=form.onsubmit;
+form.onsubmit=e=>{const i=editingIndex,t=formType,lama=t==='jadwal'&&i!=null?data.jadwal[i]:null;kirim(e);if(lama&&lama.mentorHadir&&data.jadwal[i]){data.jadwal[i].mentorHadir=lama.mentorHadir;save()}};
+
+/* Data siswa */
+const pilih={Kelas:'',Program:'',Tipe:''},ambil={Kelas:kls,Program:s=>s.program||'',Tipe:s=>s.tipe||''};
+window.pilihChip=(k,v)=>{pilih[k]=decodeURIComponent(v);siswaGrup()};
+function siswaGrup(){let box=$('chipBox');if(!box){box=document.createElement('div');box.id='chipBox';$('siswaTable').before(box);$('filterJenjang').style.display=$('filterProgram').style.display='none'}
+const q=norm($('searchSiswa').value);
+box.innerHTML=Object.keys(pilih).map(k=>`<div class="chips"><b>${k==='Tipe'?'Private/Grup':k}</b>${['',...uniq(data.siswa.map(ambil[k]))].map(v=>`<button class="btn ${pilih[k]===v?'on':''}" onclick="pilihChip('${k}','${encodeURIComponent(v).replace(/'/g,'%27')}')">${esc(v||'Semua')} (${data.siswa.filter(s=>!v||ambil[k](s)===v).length})</button>`).join('')}</div>`).join('');
+$('siswaTable').innerHTML=table(['Nama','Kelas','Program','Tipe','No. HP','Aksi'],data.siswa.map((s,i)=>({s,i})).filter(({s})=>norm(s.nama).includes(q)&&Object.keys(pilih).every(k=>!pilih[k]||ambil[k](s)===pilih[k])).map(({s,i})=>`<tr><td>${esc(s.nama)}</td><td>${esc(kls(s))}</td><td>${esc(s.program)}</td><td>${esc(s.tipe)}</td><td>${esc(s.hp)}</td><td><button class="btn" onclick="openModal('siswa',${i})">Edit</button> <button class="btn danger" onclick="remove('siswa',${i})">Hapus</button></td></tr>`))}
+
+/* Status bayar */
+function tunggakan(s){const tag=biayaSiswa(s);if(tag<=0)return null;const now=hari().slice(0,7);
+const awal=[now,...data.jadwal.filter(j=>(j.peserta||[]).some(p=>sama(p,s))).map(j=>j.tanggal.slice(0,7)),...data.keuangan.filter(x=>x.jenis==='Pemasukan'&&norm(x.siswa)===norm(s.nama)).map(x=>String(x.tanggal).slice(0,7))].sort()[0];
+let n=0,[y,m]=awal.split('-').map(Number);for(;;){const k=y+'-'+String(m).padStart(2,'0');if(k>now)break;if(bayarBulan(s,k).reduce((a,x)=>a+Number(x.nominal||0),0)<tag)n++;if(++m>12){m=1;y++}}return n}
+const lencana=(s,ringkas)=>{const n=s?tunggakan(s):null;return n===null?'<span class="badge abu">Harga belum diatur</span>':n?`<span class="badge absent">${ringkas?'Belum':'Nunggak '+n+'× bayar'}</span>`:'<span class="badge">Lunas</span>'};
+const hadir=s=>{const a=data.jadwal.flatMap(j=>(j.peserta||[]).filter(p=>sama(p,s)));return `${a.filter(p=>p.absen==='Hadir').length} / ${a.length} hadir`};
+
+/* Laporan */
+window.renderReport=function(){const el=$('reportTable');if(!$('cariLap'))el.previousElementSibling.outerHTML='<div class="toolbar" style="margin-bottom:12px"><input id="cariLap" placeholder="Cari nama siswa..." oninput="renderReport()"></div>';
+const q=norm($('cariLap').value);el.innerHTML=table(['Nama Siswa','Kelas','Program','Kehadiran','Status Pembayaran','Aksi'],rekapSiswa('').map((r,i)=>({r,i,s:data.siswa.find(x=>norm(x.nama)===norm(r.nama))})).filter(o=>norm(o.r.nama).includes(q)).map(({r,i,s})=>`<tr><td><b>${esc(r.nama)}</b></td><td>${esc(s?kls(s):'-')}</td><td>${esc(s?.program||'-')}</td><td>${r.list.filter(x=>x.absen==='Hadir').length} / ${r.list.length} hadir</td><td>${lencana(s)}</td><td><button class="btn accent-green" onclick="kirimLaporanWA(${i})">Kirim WA</button></td></tr>`))};
+
+/* Halaman baru */
+const nav=$('nav'),main=document.querySelector('.main');
+function halaman(id,judul,sub){nav.insertAdjacentHTML('beforeend',`<button data-page="${id}">${judul}</button>`);main.insertAdjacentHTML('beforeend',`<section id="${id}" class="section"><h2>${judul}</h2><div class="sub">${sub}</div><div id="${id}Isi"></div></section>`)}
+halaman('progres','Progres Siswa','Isi judul belajar dan persentase sesuai sesi di kalender.');
+halaman('hadirm','Kehadiran Mentor','Tandai kehadiran mengajar.');
+nav.addEventListener('click',e=>{const b=e.target.closest('button[data-page]');if(!b)return;document.querySelectorAll('.section').forEach(s=>s.classList.toggle('active',s.id===b.dataset.page));nav.querySelectorAll('button').forEach(x=>x.classList.toggle('active',x===b))});
+$('absensi').innerHTML='<h2>Absensi</h2><div class="sub">Hanya sesi pada tanggal terpilih di kalender.</div><div id="absensiIsi"></div>';
+const tgl={absensi:hari(),progres:hari(),hadirm:hari()};
+window.gantiTgl=(h,v)=>{tgl[h]=v;baru()};
+let sesi=[];
+function daftar(h,isi){const el=$(h+'Isi');if(el.contains(document.activeElement)&&document.activeElement.type==='text')return;
+const list=data.jadwal.filter(j=>j.tanggal===tgl[h]&&milik(j)).sort((a,b)=>a.mulai.localeCompare(b.mulai));
+el.innerHTML=`<div class="toolbar sesi"><input type="date" value="${tgl[h]}" onchange="gantiTgl('${h}',this.value)"></div>`+(list.map(j=>{const n=sesi.push(kunci(j))-1;return `<div class="panel sesi"><h3>${esc(j.mulai)}–${esc(j.selesai)} · ${esc(j.mapel)}</h3><div class="note">${esc([j.kelas,j.program,j.tipe,j.tentor].filter(x=>x&&x!=='Semua').join(' · '))}</div>${isi(j,n)}</div>`}).join('')||'<div class="empty">Tidak ada sesi pada tanggal ini. Tambahkan lewat Kalender.</div>')}
+const cari=n=>data.jadwal.find(j=>kunci(j)===sesi[n]);
+const tombol=(v,fn)=>`<span><button class="btn pil ${v==='Hadir'?'on':''}" onclick="${fn}'Hadir')">Hadir</button> <button class="btn pil no ${v&&v!=='Hadir'?'on':''}" onclick="${fn}'Alpa')">Tidak Hadir</button></span>`;
+window.absen=(n,k,v)=>ubah(()=>{const j=cari(n),s=data.siswa.find(x=>sid(x)===decodeURIComponent(k));if(!j||!s)return;j.peserta=j.peserta||[];const p=j.peserta.find(p=>sama(p,s));if(p)p.absen=v;else j.peserta.push({id:s.id||'',nama:s.nama,absen:v})});
+window.absenMentor=(n,v)=>ubah(()=>{const j=cari(n);if(j)j.mentorHadir=v});
+window.simpanProg=(n,k,btn)=>{const r=btn.closest('.row'),[a,b]=r.querySelectorAll('input'),judul=a.value.trim(),persen=Math.max(0,Math.min(100,+b.value||0)),id=decodeURIComponent(k);if(!judul){alert('Isi judul belajar dulu.');return}btn.focus();ubah(()=>{const j=cari(n);if(!j)return;data.progres=data.progres.filter(x=>!(x.sid===id&&x.tgl===j.tanggal&&x.mapel===j.mapel));data.progres.push({sid:id,tgl:j.tanggal,mapel:j.mapel,mentor:j.tentor,judul,persen})})};
+const enc=s=>encodeURIComponent(sid(s)).replace(/'/g,'%27');
+const terakhir=s=>data.progres.filter(x=>x.sid===sid(s)).sort((a,b)=>a.tgl.localeCompare(b.tgl)).pop();
+function baru(){sesi=[];
+daftar('absensi',(j,n)=>murid(j).map(s=>`<div class="row"><b>${esc(s.nama)}</b>${tombol((j.peserta||[]).find(p=>sama(p,s))?.absen,`absen(${n},'${enc(s)}',`)}</div>`).join('')||'<div class="empty">Belum ada siswa di kelompok ini.</div>');
+daftar('progres',(j,n)=>murid(j).map(s=>{const p=data.progres.find(x=>x.sid===sid(s)&&x.tgl===j.tanggal&&x.mapel===j.mapel);return `<div class="row"><b>${esc(s.nama)}</b><span><input type="text" placeholder="Judul belajar" value="${esc(p?.judul||'')}"> <input type="number" min="0" max="100" placeholder="%" style="width:70px" value="${p?.persen??''}">% <button class="btn primary" onclick="simpanProg(${n},'${enc(s)}',this)">${p?'Perbarui':'Simpan'}</button></span></div>`}).join('')||'<div class="empty">Belum ada siswa di kelompok ini.</div>');
+daftar('hadirm',(j,n)=>`<div class="row"><b>${esc(j.tentor)}</b>${tombol(j.mentorHadir,`absenMentor(${n},`)}</div>`);
+rekap();dash()}
+window.renderAbsensi=baru;
+
+const rt=window.renderTables;window.renderTables=function(){rt();siswaGrup();$('jadwalTable').innerHTML=table(['Tanggal','Jam','Mapel','Mentor','Kelas','Program','Aksi'],data.jadwal.map((x,i)=>({x,i})).filter(o=>milik(o.x)).map(({x,i})=>`<tr><td>${tglS(x.tanggal)}</td><td>${esc(x.mulai)}–${esc(x.selesai)}</td><td>${esc(x.mapel)}</td><td>${esc(x.tentor)}</td><td>${esc(x.kelas||'-')}</td><td>${esc(x.program||'-')}</td><td><button class="btn" onclick="openModal('jadwal',${i})">Edit</button> <button class="btn danger" onclick="remove('jadwal',${i})">Hapus</button></td></tr>`))};
+
+/* Kalender bisa diklik */
+const rc=window.renderCalendar;window.renderCalendar=function(){const semua=data.jadwal;data.jadwal=semua.filter(milik);rc();data.jadwal=semua;
+const m=+$('month').value,y=+$('year').value,first=(new Date(y,m,1).getDay()+6)%7;
+[...$('calendarDays').querySelectorAll('.day')].forEach((c,i)=>{const d=new Date(y,m,i-first+1),key=new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10),ev=semua.filter(e=>e.tanggal===key&&milik(e));c.style.cursor='pointer';c.onclick=x=>{if(RO)return;const el=x.target.closest('.event');if(el)openModal('jadwal',semua.indexOf(ev[[...c.querySelectorAll('.event')].indexOf(el)]));else{openModal('jadwal');const t=document.querySelector('#entryForm [name=tanggal]');if(t)t.value=key}}})};
+
+halaman('rekap','Rekap Siswa','Detail kehadiran, progress, dan pembayaran tiap siswa.');
+$('rekapIsi').innerHTML='<div class="toolbar sesi"><input id="rkCari" placeholder="Cari nama siswa..."><input type="month" id="rkBulan"> <span class="note">Kosongkan bulan untuk semua.</span></div><div class="panel sesi" id="rkDetail" style="display:none"></div><div class="panel" id="rkTabel"></div>';
+$('rkCari').oninput=$('rkBulan').oninput=()=>rekap();
+let dipilih='';
+window.detail=k=>{dipilih=decodeURIComponent(k);rekap();$('rkDetail').scrollIntoView()};
+const catatan=(s,bln)=>{const m=new Map(),key=(t,mp)=>t+'~'+mp;
+data.jadwal.filter(j=>milik(j)&&(!bln||j.tanggal.startsWith(bln))).forEach(j=>{const p=(j.peserta||[]).find(p=>sama(p,s));if(p)m.set(key(j.tanggal,j.mapel),{tgl:j.tanggal,mapel:j.mapel,mentor:j.tentor,absen:p.absen})});
+data.progres.filter(x=>x.sid===sid(s)&&(!saya()||x.mentor===saya())&&(!bln||x.tgl.startsWith(bln))).forEach(x=>{const k=key(x.tgl,x.mapel);m.set(k,{...(m.get(k)||{tgl:x.tgl,mapel:x.mapel,mentor:x.mentor}),judul:x.judul,persen:x.persen})});
+return [...m.values()].sort((a,b)=>b.tgl.localeCompare(a.tgl))};
+const bar=p=>p?`${esc(p.judul)} <b>${p.persen}%</b><br><progress max="100" value="${p.persen}"></progress>`:'-';
+const hitung=r=>{const h=r.filter(x=>x.absen==='Hadir').length,t=r.filter(x=>x.absen&&x.absen!=='Hadir').length;return{h,t,pct:h+t?Math.round(h/(h+t)*100)+'%':'-'}};
+function rekap(){const q=norm($('rkCari').value),bln=$('rkBulan').value;
+const list=data.siswa.filter(s=>norm(s.nama).includes(q)&&(!saya()||data.jadwal.some(j=>milik(j)&&(murid(j).includes(s)||(j.peserta||[]).some(p=>sama(p,s))))));
+$('rkTabel').innerHTML=table(['Nama','Kelas','Program','Hadir','Tidak Hadir','Persentase','Progress Terakhir','Pembayaran','Aksi'],list.map(s=>{const r=catatan(s,bln),n=hitung(r);return `<tr><td><b>${esc(s.nama)}</b></td><td>${esc(kls(s))}</td><td>${esc(s.program)}</td><td>${n.h}</td><td>${n.t}</td><td>${n.pct}</td><td>${bar(r.find(x=>x.judul))}</td><td>${lencana(s,MENTOR)}</td><td><button class="btn" onclick="detail('${enc(s)}')">Detail</button></td></tr>`}));
+const s=data.siswa.find(x=>sid(x)===dipilih),d=$('rkDetail');d.style.display=s?'':'none';if(!s)return;
+const r=catatan(s,bln),n=hitung(r);
+d.innerHTML=`<div class="row"><h3>${esc(s.nama)}</h3><button class="btn" onclick="detail('')">Tutup</button></div><p>${esc([kls(s),s.program,s.tipe].filter(Boolean).join(' · '))}<br>Hadir ${n.h}, tidak hadir ${n.t} (${n.pct}). Pembayaran: ${lencana(s,MENTOR)}</p>`+table(['Tanggal','Mapel','Mentor','Kehadiran','Judul Belajar','Progress'],r.map(x=>`<tr><td>${tglS(x.tgl)}</td><td>${esc(x.mapel)}</td><td>${esc(x.mentor)}</td><td>${x.absen?(x.absen==='Hadir'?'Hadir':'Tidak Hadir'):'-'}</td><td>${esc(x.judul||'-')}</td><td>${x.persen!=null?x.persen+'%':'-'}</td></tr>`))}
+window.buka=p=>nav.querySelector(`[data-page="${p}"]`).click();
+function dash(){if(!MENTOR)return;const sec=$('dashboard');[...sec.children].forEach(c=>{if(c.id!=='dashM')c.style.display='none'});
+if(!$('dashM'))sec.insertAdjacentHTML('beforeend','<div id="dashM"></div>');
+const now=hari(),semua=data.jadwal.filter(milik),ini=semua.filter(j=>j.tanggal===now).sort((a,b)=>a.mulai.localeCompare(b.mulai)),bln=semua.filter(j=>j.tanggal.startsWith(now.slice(0,7)));
+const isi=j=>{const m=murid(j);return{n:m.length,a:m.filter(s=>(j.peserta||[]).some(p=>sama(p,s))).length,p:m.filter(s=>data.progres.some(x=>x.sid===sid(s)&&x.tgl===j.tanggal&&x.mapel===j.mapel)).length}};
+const kartu=(j,v)=>`<div class="card"><small>${j}</small><div class="metric">${v}</div></div>`;
+$('dashM').innerHTML=`<h2>Dashboard Kegiatan</h2><div class="cards">${kartu('Sesi hari ini',ini.length)+kartu('Sesi bulan ini',bln.length)+kartu('Mentor hadir bulan ini',bln.filter(j=>j.mentorHadir==='Hadir').length)+kartu('Siswa aktif',aktif().length)}</div>
+<div class="toolbar sesi">${[['kalender','Isi Jadwal'],['absensi','Absen Siswa'],['progres','Isi Progress'],['hadirm','Absen Mentor'],['rekap','Rekap Siswa']].map(([p,t])=>`<button class="btn primary" onclick="buka('${p}')">${t}</button>`).join('')}</div>
+<div class="panel sesi"><h3>Kegiatan hari ini</h3>${table(['Jam','Mapel','Kelas','Mentor','Absen Siswa','Progress','Absen Mentor'],ini.map(j=>{const x=isi(j);return `<tr><td>${esc(j.mulai)}–${esc(j.selesai)}</td><td>${esc(j.mapel)}</td><td>${esc([j.kelas,j.program].filter(Boolean).join(' · '))}</td><td>${esc(j.tentor)}</td><td>${x.a} / ${x.n}</td><td>${x.p} / ${x.n}</td><td>${j.mentorHadir?(j.mentorHadir==='Hadir'?'Hadir':'Tidak Hadir'):'Belum diisi'}</td></tr>`}))}</div>
+<div class="panel"><h3>Jadwal berikutnya</h3>${table(['Tanggal','Jam','Mapel','Mentor'],semua.filter(j=>j.tanggal>now).sort((a,b)=>(a.tanggal+a.mulai).localeCompare(b.tanggal+b.mulai)).slice(0,5).map(j=>`<tr><td>${tglS(j.tanggal)}</td><td>${esc(j.mulai)}</td><td>${esc(j.mapel)}</td><td>${esc(j.tentor)}</td></tr>`))}</div>`}
+
+if(MENTOR){
+const boleh=['dashboard','jadwal','kalender','absensi','progres','hadirm','rekap'];
+const atur=()=>{nav.querySelectorAll('button').forEach(b=>b.style.display=boleh.includes(b.dataset.page)?'':'none');
+document.querySelectorAll('.top .btn.blue').forEach(b=>b.style.display='none');
+let sel=$('pilihMentor');if(!sel){sel=document.createElement('select');sel.id='pilihMentor';document.querySelector('.top .actions').prepend(sel);sel.onchange=()=>{localStorage.setItem('mentorNama',sel.value);renderAll()}}
+sel.innerHTML='<option value="">Semua mentor</option>'+data.tentor.map(t=>`<option ${t.nama===saya()?'selected':''}>${esc(t.nama)}</option>`).join('')};
+const ra=window.renderAll;window.renderAll=function(){ra();atur()};
+const masuk=()=>{setRO(false);showApp();nav.querySelector('[data-page=dashboard]').click()};
+$('loginForm').onsubmit=e=>{e.preventDefault();const u=gv('loginUser'),p=gv('loginPass'),a=JSON.parse(localStorage.getItem('bimbelAdmin')||JSON.stringify(KONFIG.admin));
+if((u==='mentor'&&p==='Mentor#Ceria26')||(u===a.user&&p===a.pass)){sessionStorage.setItem('bimbelMentor','1');masuk()}else $('loginError').textContent='Username atau password salah.'};
+const lo=window.logout;window.logout=()=>{sessionStorage.removeItem('bimbelMentor');lo()};
+$('app').classList.add('hidden');$('loginScreen').classList.remove('hidden');
+if(sessionStorage.getItem('bimbelMentor'))masuk();
+}else if(!$('app').classList.contains('hidden'))renderAll();
+})();
+</script>
 </body></html>
