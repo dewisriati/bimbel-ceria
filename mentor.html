@@ -214,6 +214,7 @@ tbody tr:hover td{background:#FFFBEA}
 }
 @media(max-width:620px){.nav button{border-left:0;border-bottom:3px solid var(--d)}}
 </style>
+<style>.cari-abs{width:100%;padding:11px;border:1px solid var(--line);border-radius:9px;margin-top:10px;background:#fff;color:var(--ink)}</style>
 </head>
 <body>
 <div id="loginScreen" class="login-wrap">
@@ -429,7 +430,7 @@ const aktif=()=>data.siswa.filter(s=>(s.status||'Aktif')==='Aktif');
 const sid=s=>String(s.id||norm(s.nama)),kunci=j=>[j.tanggal,j.mulai,j.tentor,j.mapel,j.kelas,j.program].join('~');
 const saya=()=>MENTOR?localStorage.getItem('mentorNama')||'':'';
 const milik=j=>!saya()||j.tentor===saya();
-const murid=j=>aktif().filter(s=>(!j.kelas||kls(s)===j.kelas)&&(!j.program||norm(s.program)===norm(j.program))&&(!j.tipe||j.tipe==='Semua'||norm(s.tipe)===norm(j.tipe)));
+const murid=j=>aktif().filter(s=>(!j.kelas||j.kelas.split(' + ').includes(kls(s)))&&(!j.program||norm(s.program)===norm(j.program))&&(!j.tipe||j.tipe==='Semua'||norm(s.tipe)===norm(j.tipe)));
 const sama=(p,s)=>(p.id&&p.id===s.id)||norm(p.nama)===norm(s.nama);
 const nrm=window.normalize;window.normalize=d=>{d=nrm(d);d.progres=Object.values(d.progres||{}).filter(Boolean);return d};
 data.progres=Object.values(data.progres||{});
@@ -478,12 +479,21 @@ window.absenMentor=(n,v)=>ubah(()=>{const j=cari(n);if(j)j.mentorHadir=v});
 window.simpanProg=(n,k,btn)=>{const r=btn.closest('.row'),persen=+r.querySelector('select').value,id=decodeURIComponent(k);if(!persen){alert('Pilih persentase dulu.');return}btn.focus();ubah(()=>{const j=cari(n);if(!j)return;data.progres=data.progres.filter(x=>!(x.sid===id&&x.tgl===j.tanggal&&x.mapel===j.mapel));data.progres.push({sid:id,tgl:j.tanggal,mapel:j.mapel,mentor:j.tentor,judul:j.materi||j.mapel,persen})})};
 const enc=s=>encodeURIComponent(sid(s)).replace(/'/g,'%27');
 const terakhir=s=>data.progres.filter(x=>x.sid===sid(s)).sort((a,b)=>a.tgl.localeCompare(b.tgl)).pop();
-function baru(){sesi=[];
-daftar('absensi',(j,n)=>murid(j).map(s=>`<div class="row"><b>${esc(s.nama)}</b>${tombol((j.peserta||[]).find(p=>sama(p,s))?.absen,`absen(${n},'${enc(s)}',`)}</div>`).join('')||'<div class="empty">Belum ada siswa di kelompok ini.</div>');
+function baru(){
+daftar('absensi',(j,n)=>{const g=murid(j),ikut=aktif().filter(x=>g.includes(x)||(j.peserta||[]).some(p=>sama(p,x))),lain=aktif().filter(x=>!ikut.includes(x)),k=encodeURIComponent(kunci(j)).replace(/'/g,'%27'),q=cariAbs[k]||'';
+const baris=(x,luar)=>{const nm=norm(x.nama),tampil=q?nm.includes(norm(q)):!luar;return `<div class="row" data-n="${esc(nm)}" data-luar="${luar?1:''}" style="${tampil?'':'display:none'}"><div><b>${esc(x.nama)}</b><div class="note">${esc(kls(x))}${luar?' · di luar kelompok sesi ini':''}</div></div>${tombol((j.peserta||[]).find(p=>sama(p,x))?.absen,`absen(${n},'${enc(x)}',`)}</div>`};
+return `<input type="text" class="cari-abs" placeholder="Ketik nama siswa..." autocomplete="off" value="${esc(q)}" oninput="saringAbs(this,'${k}')">`+ikut.map(x=>baris(x)).join('')+lain.map(x=>baris(x,1)).join('')+(ikut.length?'':'<div class="note">Belum ada siswa di kelompok ini. Ketik nama untuk menambahkan.</div>')});
 daftar('progres',(j,n)=>murid(j).map(s=>{const p=data.progres.find(x=>x.sid===sid(s)&&x.tgl===j.tanggal&&x.mapel===j.mapel);return `<div class="row"><b>${esc(s.nama)}</b><span><select><option value="">Pilih %</option>${[10,20,30,40,50,60,70,80,90,100].map(v=>`<option value="${v}" ${p?.persen===v?'selected':''}>${v}%</option>`).join('')}</select> <button class="btn primary" onclick="simpanProg(${n},'${enc(s)}',this)">${p?'Perbarui':'Simpan'}</button></span></div>`}).join('')||'<div class="empty">Belum ada siswa di kelompok ini.</div>');
 daftar('hadirm',(j,n)=>`<div class="row"><b>${esc(j.tentor)}</b>${tombol(j.mentorHadir,`absenMentor(${n},`)}</div>`);
 rekap();rekapMentor();dash()}
 window.renderAbsensi=baru;
+var cariAbs={};
+window.saringAbs=(el,k)=>{cariAbs[k]=el.value;const q=norm(el.value);el.parentElement.querySelectorAll('.row').forEach(r=>r.style.display=(q?r.dataset.n.includes(q):!r.dataset.luar)?'':'none')};
+
+/* Jadwal: boleh pilih beberapa kelas */
+const bf=window.buildForm;window.buildForm=function(t,rec){bf(t,rec);if(t!=='jadwal')return;const lama=$('formFields').querySelector('[name=kelas]').closest('label'),ada=String(rec?.kelas||'').split(' + ').filter(Boolean),box=document.createElement('div');box.className='field full';
+box.innerHTML='Kelas (boleh lebih dari satu, kosong = semua kelas)<input type="hidden" name="kelas"><div class="pilih">'+uniq([...data.siswa.map(kls),...ada]).map(v=>`<label><input type="checkbox" value="${esc(v)}" ${ada.includes(v)?'checked':''}>${esc(v)}</label>`).join('')+'</div>';
+const isi=()=>box.querySelector('[name=kelas]').value=[...box.querySelectorAll('[type=checkbox]:checked')].map(c=>c.value).join(' + ');box.onchange=isi;lama.replaceWith(box);isi()};
 
 let tglJ=hari();
 window.lihatJadwal=v=>{tglJ=v;daftarJadwal()};
